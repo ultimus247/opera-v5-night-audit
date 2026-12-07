@@ -8,7 +8,7 @@ Automated nightly End of Day routine for Oracle OPERA PMS v5 (on-premise) using 
 |------|---------|
 | `config.example.py` | Template for per-machine configuration (copy to `config.py`) |
 | `config.py` | **Your** machine settings (gitignored - never committed) |
-| `opera_auto.py` | Reusable library: screenshot capture, Claude API vision, mouse/keyboard control |
+| `opera_auto.py` | Reusable library: screenshot capture, Claude API vision, mouse/keyboard control. Holds `CLAUDE_MODEL` — the one place the model is set |
 | `night_audit.py` | 11-phase night audit workflow |
 | `analyze_recording.py` | Analyzes OpenAdapt recordings to bootstrap new automations |
 | `alert_opera_down.py` | Creates urgent Linear ticket on PMS Expert team when OPERA is down |
@@ -156,6 +156,47 @@ type C:\scripts\automations\update.log
 python C:\scripts\automations\verify_linear.py
 ```
 
+## Claude model
+
+Every vision call goes through one constant, `CLAUDE_MODEL` in `opera_auto.py`:
+
+```python
+CLAUDE_MODEL = os.environ.get("OPERA_CLAUDE_MODEL") or "claude-sonnet-5-5"
+```
+
+**To move every lab to a new model, change that line and commit.** The nightly
+`OPERA Auto-Update` task runs `git pull` at 11:30pm, so all six machines pick it
+up before the 2am run. Nothing to edit per machine.
+
+It is deliberately *not* in `config.py`. The model is not machine-specific, and a
+per-machine copy is exactly how one lab gets left behind on a retired model. To
+try another model for a single run without committing anything:
+
+```cmd
+set OPERA_CLAUDE_MODEL=claude-opus-5-5 && python C:\scripts\automations\night_audit.py
+```
+
+`opera_auto.py` also passes the model explicitly into `openadapt_evals`'
+`ApiAgent` instead of letting the library choose. The library pins its own
+default (0.98.0 pins `claude-sonnet-4-5-20250929`), and `update.bat` never
+refreshes pip packages, so an inherited default goes stale silently and then
+fails at 2am on every machine at once.
+
+### Thinking tokens and max_tokens
+
+Current Claude models think before answering, and thinking tokens are spent out
+of `max_tokens`. The caps in this repo were originally sized for a model that
+did not think (50 tokens for a date read), which now means the budget can be
+gone before any text is produced — an empty answer rather than an error. Two
+rules follow:
+
+- Keep the caps generous: `VISION_MAX_TOKENS` / `OCR_MAX_TOKENS` in `opera_auto.py`.
+- Read the answer with `response_text(resp)`, never `resp.content[0].text`.
+  Block 0 is usually a thinking block, which has no `.text`.
+
+Expect a modest cost increase over the pre-thinking figures below, since thinking
+tokens are billed as output.
+
 ## How It Works
 
 1. **Phase 0**: Opens IE to OPERA URL from config, verifies login screen (alerts Linear if it fails)
@@ -202,6 +243,19 @@ All activity is logged to `C:\scripts\operaNightAudit.log` with timestamps for e
 
 **Script gets stuck in monitor loop**
 - Phase 8 waits up to 30 checks for End of Day to complete. If your hotel has many reports, increase `max_checks` in `wait_and_handle()`.
+
+**`not_found_error` / "model: claude-... " from the Anthropic API**
+- The model being called has been retired. Set `CLAUDE_MODEL` in `opera_auto.py`
+  to a current model (see [Claude model](#claude-model)) and commit; the labs pick
+  it up on the next auto-update. Current model IDs:
+  https://platform.claude.com/docs/en/about-claude/models/overview
+- If the log says `installed openadapt_evals takes no model argument`, that
+  machine's library is too old to accept the pin and is still using its own
+  retired default: `pip install -U openadapt_evals` on that machine.
+
+**`AttributeError: 'ThinkingBlock' object has no attribute 'text'`**
+- Something is reading `resp.content[0].text`. Use `response_text(resp)` from
+  `opera_auto.py` instead — see [Thinking tokens and max_tokens](#thinking-tokens-and-max_tokens).
 
 **"config.py not found" error**
 - Copy `config.example.py` to `config.py` and edit it, or run `install.bat` again.

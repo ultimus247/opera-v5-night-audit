@@ -1,10 +1,67 @@
-import ctypes, time, re, subprocess, os, io
+import ctypes, time, re, subprocess, os, io, inspect
 from PIL import Image
 from openadapt_evals import ApiAgent
 from openadapt_evals.adapters import LocalAdapter
 from openadapt_evals.adapters.base import BenchmarkTask, BenchmarkObservation
 
 SEND_W, SEND_H = 1280, 800
+
+# ============================================================
+# Claude model
+# ============================================================
+# The model every vision call in this repo uses. Change it HERE to move all the
+# labs at once: the nightly OPERA Auto-Update task runs `git pull`, so the next
+# update picks it up on every machine. config.py is deliberately not involved -
+# the model is not machine-specific, and a per-machine copy is how a lab gets
+# left behind on a retired model.
+#
+# Set OPERA_CLAUDE_MODEL in the environment to try another model for one run
+# without editing or committing anything.
+CLAUDE_MODEL = os.environ.get("OPERA_CLAUDE_MODEL") or "claude-sonnet-5-5"
+
+# Current Claude models think before they answer, and thinking tokens are spent
+# out of max_tokens. Every cap in this repo was sized for a model that did not
+# think, so they are set high now: too low and the budget is gone before any
+# text is produced, leaving an empty answer instead of a date.
+VISION_MAX_TOKENS = 4000
+OCR_MAX_TOKENS = 2000
+
+
+def response_text(resp):
+    """The text of a Messages response, skipping thinking and other blocks.
+
+    resp.content[0] is not the answer on a model that thinks - it is usually a
+    thinking block, which has no .text and used to raise AttributeError here.
+    """
+    blocks = getattr(resp, "content", [])
+    parts = [
+        getattr(b, "text", "")
+        for b in blocks
+        if getattr(b, "type", "") == "text"
+    ]
+    return "\n".join(p for p in parts if p).strip()
+
+
+# openadapt_evals' ApiAgent falls back to the model its own release pinned
+# (0.98.0 pins the retired claude-sonnet-4-5-20250929), so CLAUDE_MODEL is
+# passed in rather than inherited. update.bat refreshes this repo but never the
+# pip packages, so each lab runs whatever openadapt_evals was installed on it;
+# only pass arguments the installed version actually declares.
+_AGENT_PARAMS = inspect.signature(ApiAgent.__init__).parameters
+
+
+def _api_agent():
+    """An ApiAgent pinned to CLAUDE_MODEL."""
+    kwargs = {"provider": "anthropic"}
+    if "model" in _AGENT_PARAMS:
+        kwargs["model"] = CLAUDE_MODEL
+    else:
+        log("  WARNING: installed openadapt_evals takes no model argument; "
+            "it will use its own default, which may be a retired model. "
+            "Upgrade with: pip install -U openadapt_evals")
+    if "max_tokens" in _AGENT_PARAMS:
+        kwargs["max_tokens"] = VISION_MAX_TOKENS
+    return ApiAgent(**kwargs)
 
 def log(msg):
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -35,7 +92,7 @@ def type_text(text):
 
 def do(instruction, wait=3):
     log(f"  Task: {instruction}")
-    agent = ApiAgent(provider="anthropic")
+    agent = _api_agent()
     adapter = LocalAdapter()
     task = BenchmarkTask(task_id="auto", instruction=instruction, domain="opera")
     obs = adapter.observe()

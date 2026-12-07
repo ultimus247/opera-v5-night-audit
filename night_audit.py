@@ -218,8 +218,8 @@ def run_audit_iteration(iteration_label):
 
             client = Anthropic(api_key=config.ANTHROPIC_API_KEY)
             resp = client.messages.create(
-                model="claude-sonnet-4-5-20250929",
-                max_tokens=150,
+                model=CLAUDE_MODEL,
+                max_tokens=OCR_MAX_TOKENS,
                 messages=[{
                     "role": "user",
                     "content": [
@@ -228,7 +228,7 @@ def run_audit_iteration(iteration_label):
                     ]
                 }]
             )
-            screen_response = resp.content[0].text.strip()
+            screen_response = response_text(resp)
             audit_log(f"  Phase 4 attempt {date_attempt+1}: {screen_response}")
 
             # Case 1: Roll date confirmation dialog with both dates
@@ -269,8 +269,8 @@ def run_audit_iteration(iteration_label):
             if "ROUTINE" in screen_response.upper():
                 audit_log("  Already at End of Day Routine screen - roll dialog was auto-handled")
                 resp2 = client.messages.create(
-                    model="claude-sonnet-4-5-20250929",
-                    max_tokens=50,
+                    model=CLAUDE_MODEL,
+                    max_tokens=OCR_MAX_TOKENS,
                     messages=[{
                         "role": "user",
                         "content": [
@@ -279,7 +279,7 @@ def run_audit_iteration(iteration_label):
                         ]
                     }]
                 )
-                title_date = resp2.content[0].text.strip()
+                title_date = response_text(resp2)
                 title_dates = _re.findall(r"(\d{2})-(\d{2})-(\d{2})", title_date)
                 if not title_dates:
                     # Previously this fell through with dates_captured = True and

@@ -3,6 +3,7 @@ from pathlib import Path
 from PIL import Image
 from openadapt_ml.ingest.capture import capture_to_episode
 from anthropic import Anthropic
+from opera_auto import CLAUDE_MODEL, OCR_MAX_TOKENS, response_text
 
 SCRIPTS_DIR = Path(r'C:/Users/Administrator/AppData/Local/Python/pythoncore-3.14-64/Scripts')
 OUTPUT_DIR = Path(r'C:/scripts/analysis')
@@ -54,8 +55,8 @@ def analyze(capture_name):
             img_b64 = base64.b64encode(buf.getvalue()).decode()
 
             resp = client.messages.create(
-                model='claude-sonnet-4-5-20250929',
-                max_tokens=500,
+                model=CLAUDE_MODEL,
+                max_tokens=OCR_MAX_TOKENS,
                 messages=[{
                     'role': 'user',
                     'content': [
@@ -64,7 +65,7 @@ def analyze(capture_name):
                     ]
                 }]
             )
-            screen_desc = resp.content[0].text
+            screen_desc = response_text(resp)
             time.sleep(0.5)
 
         step_info = {
